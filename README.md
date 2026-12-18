@@ -8,6 +8,10 @@ This project provides a centralized dashboard to monitor and analyze API service
 
 It helps operations teams identify high-traffic services, increasing error rates, slow response times, and operational costs.
 
+## Project Context
+
+This project was developed as part of a Full-Stack Engineer take-home assignment. The objective was to build a service operations dashboard that helps an operations lead analyze 30 days of usage data across eight services and make informed decisions through key performance metrics, service-level filtering, and operational insights.
+
 ## Features
 
 - Monitor total API requests across services.
