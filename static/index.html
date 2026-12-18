@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Service Usage Dashboard — Operations Monitor</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <div class="brand-badge" aria-hidden="true">SO</div>
+        <div>
+          <h1>Service Operations Monitor</h1>
+          <p id="date-range-subtitle" class="subtitle">Loading operational telemetry...</p>
+        </div>
+      </div>
+
+      <div class="controls">
+        <span id="loading-indicator" class="status-pill hidden" aria-live="polite">Refreshing...</span>
+        <label for="service-filter" class="filter-label">Service Scope</label>
+        <select id="service-filter" class="filter-select" aria-label="Filter dashboard by service">
+          <option value="">All Services</option>
+        </select>
+        <button id="refresh-btn" class="btn-secondary" type="button" title="Reload latest data from API">
+          Refresh
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <div id="error-banner" class="error-banner hidden" role="alert"></div>
+
+    <!-- 1. Executive Overview (5 KPI Cards) -->
+    <section aria-label="Executive overview">
+      <div class="section-heading">
+        <h2>Executive Overview</h2>
+        <span id="scope-pill" class="scope-pill">Scope: All Services</span>
+      </div>
+      <div class="kpi-grid-5">
+        <article class="kpi-card">
+          <div class="kpi-label-row">
+            <span class="kpi-label">Total Requests</span>
+            <span
+              class="info-tip"
+              tabindex="0"
+              role="note"
+              aria-label="Sum of recorded requests across the selected scope."
+              data-tip="Sum of recorded requests across all matching service-day records."
+            >?</span>
+          </div>
+          <div id="kpi-requests" class="kpi-value">--</div>
+          <div id="kpi-requests-sub" class="kpi-sub">--</div>
+        </article>
+
+        <article class="kpi-card">
+          <div class="kpi-label-row">
+            <span class="kpi-label">Total Errors</span>
+            <span
+              class="info-tip"
+              tabindex="0"
+              role="note"
+              aria-label="Sum of recorded errors across the selected scope."
+              data-tip="Total failed requests recorded across matching service-day records."
+            >?</span>
+          </div>
+          <div id="kpi-errors" class="kpi-value">--</div>
+          <div id="kpi-errors-sub" class="kpi-sub">--</div>
+        </article>
+
+        <article class="kpi-card">
+          <div class="kpi-label-row">
+            <span class="kpi-label">Weighted Error Rate</span>
+            <span
+              class="info-tip"
+              tabindex="0"
+              role="note"
+              aria-label="Total errors divided by total requests, weighted by request volume."
+              data-tip="Calculated as (total errors / total requests) × 100 so high-traffic services are weighted proportionally."
+            >?</span>
+          </div>
+          <div id="kpi-error-rate" class="kpi-value">--</div>
+          <div id="kpi-error-rate-sub" class="kpi-sub">--</div>
+        </article>
+
+        <article class="kpi-card">
+          <div class="kpi-label-row">
+            <span class="kpi-label">Average Recorded P95 Latency</span>
+            <span
+              class="info-tip"
+              tabindex="0"
+              role="note"
+              aria-label="Mean of available per-record p95_ms values excluding nulls, not a global system-wide P95."
+              data-tip="Mean of non-null per-record p95_ms values. This is NOT the true combined system-wide P95 latency."
+            >?</span>
+          </div>
+          <div id="kpi-p95" class="kpi-value">--</div>
+          <div id="kpi-p95-sub" class="kpi-sub">--</div>
+        </article>
+
+        <article class="kpi-card">
+          <div class="kpi-label-row">
+            <span class="kpi-label">Valid Spend (USD)</span>
+            <span
+              class="info-tip"
+              tabindex="0"
+              role="note"
+              aria-label="Sum of non-negative cost_usd values; negative costs are tracked separately."
+              data-tip="Sum of non-negative cost_usd entries. Negative cost entries are preserved and reported separately."
+            >?</span>
+          </div>
+          <div id="kpi-spend" class="kpi-value">--</div>
+          <div id="kpi-spend-sub" class="kpi-sub">--</div>
+        </article>
+      </div>
+
+      <!-- Quick Operations Manager Answers derived from API -->
+      <div id="ops-answers-grid" class="ops-answers-grid" aria-label="Operational quick summary"></div>
+    </section>
+
+    <!-- 2. Critical Operational Alerts -->
+    <section class="panel alerts-hero-panel" aria-label="Critical operational alerts">
+      <div class="panel-header">
+        <div>
+          <h2>Critical Operational Alerts</h2>
+          <p class="panel-sub">
+            Highlights services whose recent 10-day error rate or recorded P95 latency increased sharply over their earlier baseline.
+          </p>
+        </div>
+        <span id="alert-status-badge" class="badge badge-muted">Checking...</span>
+      </div>
+      <div id="alerts-list" class="stack-list"></div>
+      <div id="highlights-list" class="highlights-strip"></div>
+    </section>
+
+    <!-- 3. Visual Analytics (Daily Time-Series + Service-wise Comparisons) -->
+    <section class="panel analytics-section" aria-label="Visual analytics">
+      <div class="panel-header">
+        <div>
+          <h2>Visual Analytics</h2>
+          <p id="trend-scope-sub" class="panel-sub">
+            Daily request volume, weighted error rate, recorded latency, and service-wise comparisons
+          </p>
+        </div>
+        <div class="trend-controls">
+          <label for="trend-service-filter" class="inline-label">Service Filter</label>
+          <select id="trend-service-filter" class="input-control" aria-label="Select service for charts">
+            <option value="">All Services</option>
+          </select>
+        </div>
+      </div>
+
+      <h3 class="sub-section-title">Daily Operational Trends</h3>
+      <div class="charts-grid-3">
+        <div class="chart-card">
+          <div class="chart-card-header">
+            <h4>Daily Request Volume</h4>
+            <span class="chart-unit">Requests / day</span>
+          </div>
+          <div id="chart-daily-requests" class="chart-container">
+            <p class="empty-state">Loading chart...</p>
+          </div>
+        </div>
+
+        <div class="chart-card">
+          <div class="chart-card-header">
+            <h4>Daily Weighted Error Rate</h4>
+            <span class="chart-unit">Error Rate (%)</span>
+          </div>
+          <div id="chart-daily-error-rate" class="chart-container">
+            <p class="empty-state">Loading chart...</p>
+          </div>
+        </div>
+
+        <div class="chart-card">
+          <div class="chart-card-header">
+            <h4>Daily Avg Recorded P95 Latency</h4>
+            <span class="chart-unit">Milliseconds (ms)</span>
+          </div>
+          <div id="chart-daily-latency" class="chart-container">
+            <p class="empty-state">Loading chart...</p>
+          </div>
+        </div>
+      </div>
+
+      <h3 class="sub-section-title">Service-wise Metric Comparisons</h3>
+      <div class="charts-grid-3">
+        <div class="chart-card">
+          <div class="chart-card-header">
+            <h4>Requests by Service</h4>
+            <span class="chart-unit">Total Requests</span>
+          </div>
+          <div id="chart-svc-requests" class="bar-chart-list"></div>
+        </div>
+
+        <div class="chart-card">
+          <div class="chart-card-header">
+            <h4>Weighted Error Rate by Service</h4>
+            <span class="chart-unit">Error Rate (%)</span>
+          </div>
+          <div id="chart-svc-error-rate" class="bar-chart-list"></div>
+        </div>
+
+        <div class="chart-card">
+          <div class="chart-card-header">
+            <h4>Valid Spend by Service</h4>
+            <span class="chart-unit">USD ($)</span>
+          </div>
+          <div id="chart-svc-cost" class="bar-chart-list"></div>
+        </div>
+      </div>
+
+      <div id="chart-tooltip" class="chart-tooltip hidden" role="status"></div>
+    </section>
+
+    <!-- 4. Service Health Comparison Table -->
+    <section class="panel" aria-label="Service health comparison">
+      <div class="panel-header">
+        <div>
+          <h2>Service Health Comparison</h2>
+          <p class="panel-sub">
+            Ranked summary across all preserved services (<code>Payments-API</code> and <code>payments-api</code> kept separate). Click a row to filter dashboard.
+          </p>
+        </div>
+
+        <div class="threshold-controls" role="region" aria-label="Configurable health thresholds">
+          <span class="threshold-caption">Configurable Warning Thresholds:</span>
+          <label class="inline-label" for="thresh-err">
+            Err Rate ≥
+            <input id="thresh-err" type="number" step="0.1" min="0" value="1.0" class="input-control input-num" />%
+          </label>
+          <label class="inline-label" for="thresh-p95">
+            Rec. P95 ≥
+            <input id="thresh-p95" type="number" step="50" min="0" value="500" class="input-control input-num" />ms
+          </label>
+          <label class="inline-label" for="comparison-sort">
+            Sort
+            <select id="comparison-sort" class="input-control" aria-label="Sort service health comparison">
+              <option value="total_requests">Traffic (Requests)</option>
+              <option value="weighted_error_rate_pct">Error Rate (%)</option>
+              <option value="avg_p95_ms">Avg Recorded P95 (ms)</option>
+              <option value="valid_spend_usd">Valid Cost (USD)</option>
+              <option value="total_errors">Total Errors</option>
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <div class="table-wrapper">
+        <table id="health-table">
+          <thead>
+            <tr>
+              <th>Rank</th>
+              <th>Service Name</th>
+              <th class="num">Total Requests</th>
+              <th class="num">Total Errors</th>
+              <th class="num">Weighted Error Rate</th>
+              <th class="num">Avg Recorded P95</th>
+              <th class="num">Valid Spend</th>
+              <th>Health Status</th>
+            </tr>
+          </thead>
+          <tbody id="health-tbody">
+            <tr>
+              <td colspan="8" class="empty-state">Loading service health...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 5. Data Quality & Integrity -->
+    <section class="panel quality-panel" aria-label="Data quality and integrity">
+      <div class="panel-header">
+        <div>
+          <h2>Data Quality &amp; Integrity</h2>
+          <p class="panel-sub">
+            Transparent audit of source anomalies in <code>service-usage.json</code>. Suspicious values and casing variants are preserved without silent modification.
+          </p>
+        </div>
+        <div id="quality-counts" class="quality-pills"></div>
+      </div>
+      <div id="quality-view-summary" class="quality-view-summary"></div>
+      <div id="quality-grid" class="quality-cards-grid"></div>
+    </section>
+
+    <!-- 6. Detailed Service Usage Records -->
+    <section class="panel table-panel" aria-label="Detailed service usage records">
+      <div class="panel-header">
+        <div>
+          <h2>Detailed Service Usage Records</h2>
+          <p id="table-count-sub" class="panel-sub">Showing 0 records</p>
+        </div>
+        <div class="table-legend">
+          <span class="badge badge-warn">Negative Cost</span>
+          <span class="badge badge-info">Casing Conflict</span>
+          <span class="badge badge-muted">Missing P95 (null)</span>
+        </div>
+      </div>
+
+      <div class="table-filters" role="region" aria-label="Records table filters">
+        <div class="filter-group">
+          <label for="table-search" class="inline-label">Search Service</label>
+          <input
+            id="table-search"
+            type="search"
+            class="input-control"
+            placeholder="e.g. search, payments"
+            aria-label="Search records by service name"
+          />
+        </div>
+
+        <div class="filter-group">
+          <label for="table-service-filter" class="inline-label">Service</label>
+          <select id="table-service-filter" class="input-control" aria-label="Filter records by exact service">
+            <option value="">All in Scope</option>
+          </select>
+        </div>
+
+        <div class="filter-group">
+          <label for="table-region-filter" class="inline-label">Region</label>
+          <select id="table-region-filter" class="input-control" aria-label="Filter records by region">
+            <option value="">All Regions</option>
+          </select>
+        </div>
+
+        <div class="filter-group">
+          <label for="table-date-start" class="inline-label">Start Date</label>
+          <input id="table-date-start" type="date" class="input-control" aria-label="Filter start date" />
+        </div>
+
+        <div class="filter-group">
+          <label for="table-date-end" class="inline-label">End Date</label>
+          <input id="table-date-end" type="date" class="input-control" aria-label="Filter end date" />
+        </div>
+
+        <button id="table-reset-btn" type="button" class="btn-outline">Reset Filters</button>
+      </div>
+
+      <div class="table-wrapper">
+        <table id="usage-table">
+          <thead>
+            <tr>
+              <th data-sort="date" class="sortable">Date <span class="sort-ind">▲</span></th>
+              <th data-sort="service" class="sortable">Service <span class="sort-ind"></span></th>
+              <th data-sort="region" class="sortable">Region <span class="sort-ind"></span></th>
+              <th data-sort="requests" class="sortable num">Requests <span class="sort-ind"></span></th>
+              <th data-sort="errors" class="sortable num">Errors <span class="sort-ind"></span></th>
+              <th data-sort="error_rate_pct" class="sortable num">Error Rate <span class="sort-ind"></span></th>
+              <th data-sort="p95_ms" class="sortable num">P95 (ms) <span class="sort-ind"></span></th>
+              <th data-sort="cost_usd" class="sortable num">Cost (USD) <span class="sort-ind"></span></th>
+              <th>Quality Flags</th>
+            </tr>
+          </thead>
+          <tbody id="usage-tbody">
+            <tr>
+              <td colspan="9" class="empty-state">Loading records...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="pagination-bar">
+        <div class="pagination-info">
+          <label for="page-size-select" class="inline-label">Rows per page</label>
+          <select id="page-size-select" class="input-control input-compact" aria-label="Rows per page">
+            <option value="15" selected>15</option>
+            <option value="30">30</option>
+            <option value="60">60</option>
+            <option value="0">All</option>
+          </select>
+          <span id="page-range-text" class="panel-sub">0–0 of 0</span>
+        </div>
+
+        <div class="pagination-buttons">
+          <button id="prev-page-btn" type="button" class="btn-outline">Previous</button>
+          <span id="page-number-text" class="page-indicator">Page 1 of 1</span>
+          <button id="next-page-btn" type="button" class="btn-outline">Next</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
